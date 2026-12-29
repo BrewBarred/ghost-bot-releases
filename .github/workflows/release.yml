@@ -1,0 +1,30 @@
+# Turns a branch called upload/<version> into the release <version>, and deletes the branch again, so this repository stays small.
+# scripts/publish.sh in ghost-bot's own (private) repository pushes such a branch once a version has passed all its checks.
+name: Release
+
+on:
+  push:
+    branches: ['upload/**']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -eu
+          version="${BRANCH#upload/}"
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "$version is not a version"; exit 1; }
+          (cd files && sha256sum --check SHA256SUMS)
+          if gh release view "$version" > /dev/null 2>&1; then
+            echo "$version is out already. A version never changes: publish the next one instead."; exit 1
+          fi
+          gh release create "$version" files/ghost-bot-* files/SHA256SUMS --title "ghost-bot $version" --notes-file files/NEWS.md --target main --latest
+          git push origin --delete "$BRANCH"
